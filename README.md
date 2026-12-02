@@ -50,3 +50,7 @@ for result in response.results:          # same order as the files you sent
 Bump `version` in `pyproject.toml` and `__version__` in `src/autographos/__init__.py`, then publish
 a GitHub release tagged `v<version>`. The `publish` workflow tests, builds and uploads to PyPI
 through Trusted Publishing.
+
+## License
+
+MIT
