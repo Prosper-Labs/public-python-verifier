@@ -1,0 +1,256 @@
+openapi: 3.1.0
+info:
+  title: AutographOS Verify API
+  version: "1"
+  summary: Badge every photo and PDF in an insurance claim.
+  description: |
+    One call verifies 1-25 files of one claim and returns one result per file, in request order.
+    See docs/api-reference.md for the full contract and docs/quickstart.md for a guided start.
+    Rules version 2026-12-03-draft. Additive changes can arrive without a version bump, so
+    clients must ignore unknown fields.
+  license:
+    name: MIT
+servers:
+  - url: https://qfgehheqewlqjkcjvmwz.supabase.co/functions/v1
+security:
+  - apiKey: []
+paths:
+  /verify:
+    post:
+      operationId: verify
+      summary: Verify the files of one claim
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [request, file]
+              properties:
+                request:
+                  $ref: "#/components/schemas/VerifyRequest"
+                file:
+                  type: array
+                  description: One part per files[] entry, in the same order. Send filename="file".
+                  items:
+                    type: string
+                    contentMediaType: application/octet-stream
+            encoding:
+              request:
+                contentType: application/json
+              file:
+                contentType: application/octet-stream
+      responses:
+        "200":
+          description: One result per file, in request order (some may be file-level errors).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyResponse"
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "413": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /verify/health:
+    get:
+      operationId: health
+      summary: Liveness
+      security: []
+      responses:
+        "200":
+          description: Service is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [ok]}
+                  api_version: {type: string}
+                  rules_version: {type: string}
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: "avk_<live|test>_<12 base32>_<52 base32>"
+  responses:
+    Error:
+      description: Request-level failure.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, retryable]
+                properties:
+                  code:
+                    type: string
+                    enum: [invalid_request, unauthorized, forbidden, not_found, method_not_allowed,
+                           request_id_conflict, file_id_conflict, request_in_progress,
+                           payload_too_large, unsupported_content_type, rate_limited,
+                           internal_error, unavailable]
+                  message: {type: string}
+                  retryable: {type: boolean}
+                  request_id: {type: [string, "null"]}
+  schemas:
+    Opaque64:
+      type: string
+      pattern: "^[A-Za-z0-9._:-]{1,64}$"
+    VerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [request_id, claim_id, files]
+      properties:
+        request_id:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,128}$"
+          description: Same value every time this logical request is sent. Repeats replay the first answer.
+        claim_id: {$ref: "#/components/schemas/Opaque64"}
+        files:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items:
+            type: object
+            additionalProperties: false
+            required: [file_id, sha256]
+            properties:
+              file_id: {$ref: "#/components/schemas/Opaque64"}
+              sha256: {type: string, pattern: "^[0-9a-f]{64}$"}
+    Badge:
+      type: string
+      enum: [verified, altered, high_risk, needs_review, not_checked]
+    VerifyResponse:
+      type: object
+      required: [api_version, rules_version, verification_id, request_id, claim_id, replayed, verified_at, results]
+      properties:
+        api_version: {type: string, const: "1"}
+        rules_version: {type: string}
+        verification_id: {type: string}
+        request_id: {type: string}
+        claim_id: {type: string}
+        replayed: {type: boolean}
+        verified_at: {type: string, format: date-time}
+        elapsed_ms: {type: integer}
+        engine: {type: object}
+        results:
+          type: array
+          items: {$ref: "#/components/schemas/FileResult"}
+    FileResult:
+      type: object
+      required: [index, file_id, status, badge, pass, match_type, reasons]
+      properties:
+        index: {type: integer}
+        file_id: {type: string}
+        status: {type: string, enum: [ok, error]}
+        error:
+          type: [object, "null"]
+          properties:
+            code:
+              type: string
+              enum: [unsupported_media, corrupt_file, file_too_large, image_too_large, encrypted_pdf,
+                     pdf_too_complex, digest_mismatch, processing_timeout, registry_unavailable,
+                     internal_error]
+            retryable: {type: boolean}
+            message: {type: string}
+        badge: {$ref: "#/components/schemas/Badge"}
+        pass: {type: boolean, description: True exactly when badge is verified.}
+        match_type: {type: string, enum: [exact, perceptual, none]}
+        match_basis:
+          type: array
+          items: {type: string, enum: [registry, c2pa, fingerprint]}
+        reasons:
+          type: array
+          maxItems: 32
+          items: {type: string, pattern: "^[a-z][a-z0-9_]{0,63}$"}
+          description: Most severe first. See the reason code table in api-reference.md.
+        file:
+          type: [object, "null"]
+          properties:
+            sha256: {type: string}
+            registry_digest: {type: string}
+            media_type: {type: [string, "null"]}
+            size_bytes: {type: [integer, "null"]}
+            width: {type: [integer, "null"]}
+            height: {type: [integer, "null"]}
+            page_count: {type: [integer, "null"]}
+            pdq: {type: [string, "null"]}
+            pdq_quality: {type: [integer, "null"]}
+        registry:
+          type: [object, "null"]
+          properties:
+            status: {type: string, enum: [registered, submitted, unregistered, unavailable, not_applicable]}
+            certificate: {$ref: "#/components/schemas/Certificate"}
+        c2pa: {type: [object, "null"]}
+        capture:
+          type: [object, "null"]
+          deprecated: true
+          description: Being removed. Use the sealed capture record instead.
+        matches:
+          type: array
+          maxItems: 5
+          items: {$ref: "#/components/schemas/Match"}
+        items:
+          type: [array, "null"]
+          description: PDFs only. Each item has the FileResult shape plus item, kind, page, page_coverage.
+          items: {type: object}
+        items_skipped: {type: [object, "null"]}
+        checks: {type: object}
+        elapsed_ms: {type: integer}
+    Certificate:
+      type: [object, "null"]
+      properties:
+        path: {type: string}
+        serial: {type: string}
+        subject_digest: {type: string}
+        signer_key_digest: {type: string}
+        minted_at: {type: string, format: date-time}
+        profile: {type: [string, "null"]}
+        parent_digest: {type: [string, "null"]}
+        sealed_metadata: {type: boolean}
+        metadata_commitment: {type: [string, "null"]}
+        field_commitments:
+          type: [object, "null"]
+          additionalProperties:
+            type: object
+            additionalProperties: {type: string}
+        sealed_envelopes:
+          type: [object, "null"]
+          description: segment -> base64url DER CMS AuthEnvelopedData. Only in the response that registered the photo.
+          additionalProperties: {type: string}
+        c2pa_manifest_digest: {type: [string, "null"]}
+        origin: {type: [string, "null"], enum: [capture, ai_generated, null]}
+        attestation:
+          type: object
+          properties:
+            status: {type: string, enum: [verified, pending]}
+            checked_by: {type: string, enum: [registry_ci, autograph_verify]}
+            security_level: {type: [string, "null"]}
+            verified_boot: {type: [string, "null"]}
+            bootloader_locked: {type: [boolean, "null"]}
+    Match:
+      type: object
+      properties:
+        file_id: {type: string}
+        item: {type: [integer, "null"]}
+        claim_id: {type: string}
+        same_claim: {type: boolean}
+        kind: {type: string, enum: [exact, perceptual]}
+        distance: {type: integer, minimum: 0, maximum: 256}
+        transform:
+          type: string
+          enum: [none, rotate_90, rotate_180, rotate_270, flip_horizontal, flip_vertical, transpose, transverse]
+        first_seen_at: {type: string, format: date-time}
+        badge: {oneOf: [{$ref: "#/components/schemas/Badge"}, {type: "null"}]}
+        c2pa_signer: {type: [string, "null"]}
+        c2pa_signed_at: {type: [string, "null"]}
+        scope: {type: string, enum: [customer]}

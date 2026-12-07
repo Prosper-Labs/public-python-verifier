@@ -10,7 +10,7 @@ from .client import (
 )
 from .errors import VerifyError, VerifyResponseError
 
-__version__ = "0.0.1"
+__version__ = "0.0.2"
 __all__ = [
     "API_VERSION",
     "FileError",

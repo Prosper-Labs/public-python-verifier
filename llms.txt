@@ -1,0 +1,8 @@
+# autographos
+
+> Python client for the AutographOS Verify API v1: send the photos and PDFs of one insurance claim, get a badge per file (verified, altered, high_risk, needs_review, not_checked) with reason codes.
+
+- [Quickstart](docs/quickstart.md): install, key, first call, storing results, safe retries, sealed capture records, TaruviBase function pattern
+- [API reference](docs/api-reference.md): endpoints, auth, multipart request, response fields, reason codes, errors, limits, data handling
+- [OpenAPI 3.1 spec](docs/openapi.yaml): machine-readable contract
+- [Client source](src/autographos/client.py): one file, depends only on requests

@@ -169,3 +169,34 @@ def test_health_url():
     c, s = client([FakeResponse(200, {"status": "ok", "api_version": "1"})])
     assert c.health()["status"] == "ok"
     assert s.calls[0][0] == "https://verify.example.test/v1/health"
+
+
+def test_health_url_hosted():
+    s = FakeSession([FakeResponse(200, {"status": "ok"})])
+    c = VerifyClient(KEY, url="https://abc.supabase.co/functions/v1/verify", session=s)
+    assert c.health()["status"] == "ok"
+    assert s.calls[0][0] == "https://abc.supabase.co/functions/v1/verify/health"
+
+
+def test_registry_and_sealed_envelopes():
+    import base64 as b64
+    sealed = b"\x30\x82 sealed der"
+    result = ok_result()
+    result["registry"] = {
+        "status": "submitted",
+        "certificate": {"path": "payloads/x.cer", "sealed_envelopes": {
+            "capture": b64.urlsafe_b64encode(sealed).decode().rstrip("=")}},
+    }
+    request_id = default_request_id("clm_1", [VerifyFile("f1", PHOTO)])
+    s = FakeSession([FakeResponse(200, ok_body(request_id, [result]))])
+    r = VerifyClient(KEY, url=URL, session=s).verify("clm_1", [VerifyFile("f1", PHOTO)]).results[0]
+    assert r.registry_status == "submitted"
+    assert r.certificate["path"] == "payloads/x.cer"
+    assert r.sealed_envelopes() == {"capture": sealed}
+
+
+def test_no_registry_block():
+    request_id = default_request_id("clm_1", [VerifyFile("f1", PHOTO)])
+    s = FakeSession([FakeResponse(200, ok_body(request_id, [ok_result()]))])
+    r = VerifyClient(KEY, url=URL, session=s).verify("clm_1", [VerifyFile("f1", PHOTO)]).results[0]
+    assert r.certificate is None and r.sealed_envelopes() == {}
