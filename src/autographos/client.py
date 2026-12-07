@@ -4,6 +4,7 @@ One call verifies 1-25 files that belong to one claim. The response is checked a
 v1 contract before anything is returned: a body that doesn't match raises
 VerifyResponseError, so a caller never acts on a badge it couldn't parse.
 """
+import base64
 import hashlib
 import json
 import re
@@ -67,6 +68,33 @@ class FileResult:
     @property
     def ok(self) -> bool:
         return self.status == "ok"
+
+    @property
+    def registry_status(self) -> Optional[str]:
+        """registered, submitted, unregistered, unavailable or not_applicable (None on a file error)."""
+        registry = self.raw.get("registry")
+        return registry.get("status") if isinstance(registry, dict) else None
+
+    @property
+    def certificate(self) -> Optional[Dict[str, Any]]:
+        """The registry certificate block for a registered or just-submitted photo, else None."""
+        registry = self.raw.get("registry")
+        cert = registry.get("certificate") if isinstance(registry, dict) else None
+        return cert if isinstance(cert, dict) else None
+
+    def sealed_envelopes(self) -> Dict[str, bytes]:
+        """The sealed capture record(s) for a photo minted in this call, segment -> DER bytes
+        (CMS AuthEnvelopedData encrypted to your key). Verify returns them only once, in the
+        response that minted them, so store them if you need them. Empty when there are none."""
+        cert = self.certificate or {}
+        envelopes = cert.get("sealed_envelopes")
+        if not isinstance(envelopes, dict):
+            return {}
+        out = {}
+        for segment, value in envelopes.items():
+            if isinstance(segment, str) and isinstance(value, str):
+                out[segment] = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        return out
 
 
 @dataclass(frozen=True)
@@ -162,8 +190,14 @@ class VerifyClient:
             time.sleep(wait)
 
     def health(self) -> Dict[str, Any]:
-        """GET <base>/v1/health next to the verify URL. Raises VerifyError if not ok."""
-        url = self.url.rsplit("/", 1)[0] + "/health"
+        """GET the health endpoint that belongs to the verify URL: <base>/v1/health for a
+        .../v1/verify URL, else <verify URL>/health (the hosted service serves .../verify/health).
+        Raises VerifyError if not ok."""
+        base = self.url.rstrip("/")
+        if base.endswith("/v1/verify") and not base.endswith("/functions/v1/verify"):
+            url = base[: -len("/verify")] + "/health"
+        else:
+            url = base + "/health"
         resp = self.session.get(url, timeout=self.timeout, allow_redirects=False)
         body = json_body(resp)
         if resp.status_code != 200 or not isinstance(body, dict):

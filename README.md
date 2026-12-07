@@ -9,12 +9,15 @@ pip install autographos
 
 Depends only on `requests`. No native code, no file or OS access.
 
+**Docs:** [Quickstart](docs/quickstart.md) · [API reference](docs/api-reference.md) ·
+[OpenAPI spec](docs/openapi.yaml)
+
 ## Use
 
 ```python
 from autographos import VerifyClient, VerifyFile, VerifyError, VerifyResponseError
 
-client = VerifyClient(api_key, url="https://<verify host>/v1/verify")
+client = VerifyClient(api_key, url="https://qfgehheqewlqjkcjvmwz.supabase.co/functions/v1/verify")
 
 try:
     response = client.verify("clm_123", [VerifyFile("photo-1", photo_bytes)])
@@ -42,8 +45,11 @@ for result in response.results:          # same order as the files you sent
   personal data. The full API result (including any GPS) is in `result.raw`; store it only where
   your access rules allow.
 
+- **Registry.** `result.registry_status`, `result.certificate` and `result.sealed_envelopes()`
+  (the sealed capture record, returned only in the response that registered the photo).
+
 `result.raw` and `response.raw` hold the full JSON for fields this client doesn't model yet
-(`capture`, `c2pa`, `matches`, PDF `items`).
+(`c2pa`, `matches`, PDF `items`).
 
 ## Releasing
 
